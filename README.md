@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A Python client library crafted by **JamePeng (jame_peng@sina.com)** for seamless interaction with your self-hosted [SearXNG](https://docs.searxng.org/) instance. This library empowers you to programmatically perform various searches (text, images, videos, news, etc.) against your local or LAN-deployed SearXNG server, giving you full control over your search data without relying on external APIs.
+A Python client library crafted by **JamePeng (jame_peng@sina.com)** for seamless interaction with your self-hosted [SearXNG](https://github.com/searxng/searxng) instance. This library empowers you to programmatically perform various searches (text, images, videos, news, etc.) against your local or LAN-deployed [SearXNG-Docker](https://github.com/searxng/searxng-docker) server, giving you full control over your search data without relying on external APIs.
 
 ---
 
@@ -84,6 +84,7 @@ The provided `docker-compose.yaml` is designed for use with Caddy and Redis. Her
 
 ```yaml
 version: "3.7"
+
 services:
   caddy:
     container_name: caddy
@@ -114,7 +115,7 @@ services:
     networks:
       - searxng
     volumes:
-      - valkey-data2:/data # Changed volume name for clarity
+      - valkey-data2:/data
     logging:
       driver: "json-file"
       options:
@@ -127,18 +128,14 @@ services:
     restart: unless-stopped
     networks:
       - searxng
-    # Expose SearXNG's port only to the local machine, as Caddy will handle external access
     ports:
-      - "127.0.0.1:8080:8080" # Or just 8080:8080
+      - "8080:8080"
+      # Here, we change "127.0.0.1:8080:8080" to "8080:8080" so that it can be accessed from any network to which the host is connected (including the LAN and even the Internet if port forwarding and firewall rules are configured).
     volumes:
-      # Mount a volume for SearXNG's settings.yml.
-      # You might want to copy a default settings.yml from the container first.
       - ./searxng:/etc/searxng:rw
+      - searxng-data:/var/cache/searxng:rw
     environment:
-      # SearXNG's internal base URL, should point to where Caddy exposes it.
       - SEARXNG_BASE_URL=https://${SEARXNG_HOSTNAME:-localhost}/
-      - UWSGI_WORKERS=${SEARXNG_UWSGI_WORKERS:-4}
-      - UWSGI_THREADS=${SEARXNG_UWSGI_THREADS:-4}
     logging:
       driver: "json-file"
       options:
@@ -146,32 +143,45 @@ services:
         max-file: "1"
 
 networks:
-  searxng: # Custom network for inter-service communication
+  searxng:
 
 volumes:
-  caddy-data: # Persists Caddy's certificates and data
-  caddy-config: # Persists Caddy's configuration
-  valkey-data2: # Persists Valkey (Redis) data
+  caddy-data:
+  caddy-config:
+  valkey-data2:
+  searxng-data:
 ```
 
-Create a `Caddyfile` in the same directory as `docker-compose.yaml`:
+Edit the `.env` file to set the `hostname` and an `email`
+```.env
+# By default listen on https://localhost
+# To change this:
+# * uncomment SEARXNG_HOSTNAME, and replace <host> by the SearXNG hostname
+# * uncomment LETSENCRYPT_EMAIL, and replace <email> by your email (require to create a Let's Encrypt certificate)
 
-```caddyfile
-{$SEARXNG_HOSTNAME} {
-    log {
-        output stdout
-        level INFO
-    }
+# SEARXNG_HOSTNAME=<host>
+# LETSENCRYPT_EMAIL=<email>
+```
 
-    @searxng host {$SEARXNG_HOSTNAME}
-    handle @searxng {
-        reverse_proxy searxng:8080
-    }
+Modify `settings.yml` under the `searxng-docker\searxng` path, add `search` block for more format support (such as `json`):
 
-    # Enable HTTPS (optional, for external access with valid domain)
-    # For internal/localhost, Caddy provides self-signed certificates by default.
-    tls {$SEARXNG_TLS}
-}
+```yml
+# see https://docs.searxng.org/admin/settings/settings.html#settings-use-default-settings
+use_default_settings: true
+server:
+  # base_url is defined in the SEARXNG_BASE_URL environment variable, see .env and docker-compose.yml
+  secret_key: "ultrasecretkey"  # change this!
+  limiter: false  # enable this when running the instance for a public usage on the internet
+  image_proxy: true
+search:
+  formats:
+    - html
+    - json
+    - csv
+    - rss
+redis:
+  url: redis://redis:6379/0
+
 ```
 
 **Important Configuration Notes for Local and LAN Access:**
