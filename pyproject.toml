@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "searxng_search"
-version = "0.1.1"
+version = "0.1.2"
 authors = [
   { name="JamePeng", email="jame_peng@sina.com" },
 ]
