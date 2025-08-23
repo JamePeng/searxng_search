@@ -191,11 +191,11 @@ class SearXNGSearch:
                 # This is a basic example; you'd need to inspect SearXNG's HTML structure.
                 tree = document_fromstring(resp.content, LHTMLParser(remove_blank_text=True))
                 # Example XPath, adjust based on your SearXNG instance's HTML
-                elements = tree.xpath('//div[@class="result"]')
+                elements = tree.xpath('//*[@id="urls"]/article')
                 for e in elements:
-                    title_elem = e.xpath('.//h3/a/text()')
-                    href_elem = e.xpath('.//h3/a/@href')
-                    body_elem = e.xpath('.//p[@class="url_and_description"]//text()')
+                    title_elem = e.xpath('./h3/a/text()')
+                    href_elem = e.xpath('./h3/a/@href')
+                    body_elem = e.xpath('./p[@class="content"]//text()')
 
                     title = _normalize(title_elem[0]) if title_elem else ""
                     href = _normalize_url(href_elem[0]) if href_elem else ""
