@@ -122,17 +122,20 @@ class SearXNGSearch:
         pageno: int = 1, # SearXNG supports pagination
         format: Literal["json", "html"] = "json", # SearXNG's preferred output format
         max_results: int | None = None, # Not directly controlled by SearXNG's API, but for post-filtering
+        safesearch: Literal[0, 1, 2] = 0, # SearXNG supports safe search
     ) -> list[dict[str, str]]:
         """
         SearXNG text search.
 
         Args:
             keywords (str): keywords for query.
-            category (str): SearXNG category, e.g., "general", "science", "it", etc. Defaults to "general".
+            category (str): SearXNG category, e.g., "general", "images", "videos", "news", "science", "it", etc. Defaults to "general".
             language (str): SearXNG language parameter, e.g., "en-US", "zh-CN". Defaults to "en-US".
             pageno (int): Page number for results. Defaults to 1.
             format (Literal["json", "html"]): Desired output format from SearXNG. Defaults to "json".
             max_results (int, optional): Max number of results to return. If None, returns all results from the requested page.
+            safesearch (Literal[0, 1, 2]): Filter search results based on safe search level.
+                                            0: Off, 1: Moderate, 2: Strict. Defaults to 0.
 
         Returns:
             List of dictionaries with search results.
@@ -151,6 +154,7 @@ class SearXNGSearch:
             "language": language,
             "pageno": str(pageno),
             "format": format,
+            "safesearch": str(safesearch),
         }
 
         results: list[dict[str, str]] = []

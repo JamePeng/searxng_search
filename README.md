@@ -290,7 +290,7 @@ Initializes the client.
   * `retries` (`int`, optional): Number of times to retry a failed HTTP request. Defaults to `3`.
   * `backoff_factor` (`float`, optional): A factor by which to multiply the retry delay. The delay will be `backoff_factor * (2 ** (retry_count - 1))`. Defaults to `0.5`.
 
-### `SearXNGSearch.text(keywords: str, category: str = "general", language: str = "en-US", pageno: int = 1, format: Literal["json", "html"] = "json", max_results: int | None = None) -> list[dict[str, str]]`
+### `SearXNGSearch.text(keywords: str, category: str = "general", language: str = "en-US", pageno: int = 1, format: Literal["json", "html"] = "json", max_results: int | None = None, safesearch: int = 0) -> list[dict[str, str]]`
 
 Performs a text search.
 
@@ -300,6 +300,7 @@ Performs a text search.
   * `pageno` (`int`, optional): Page number of results to fetch. Defaults to 1.
   * `format` (`Literal["json", "html"]`, optional): Desired output format from SearXNG. `"json"` is highly recommended for structured data. Defaults to `"json"`.
   * `max_results` (`int`, optional): Maximum number of results to return from the client side. If `None`, all results from the requested page are returned.
+  * `safesearch` (`int`,optional): Filter search results based on safe search level. 0: Off, 1: Moderate, 2: Strict. Defaults to 0.
 
 -----
 
