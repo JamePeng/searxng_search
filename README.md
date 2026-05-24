@@ -2,7 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A Python client library crafted by **JamePeng (jame_peng@sina.com)** for seamless interaction with your self-hosted [SearXNG](https://github.com/searxng/searxng) instance. This library empowers you to programmatically perform various searches (text, images, videos, news, etc.) against your local or LAN-deployed [SearXNG-Docker](https://github.com/searxng/searxng-docker) server, giving you full control over your search data without relying on external APIs.
+A Python client library crafted by **JamePeng (jame_peng@sina.com)** for seamless interaction with your self-hosted [SearXNG](https://github.com/searxng/searxng) instance.
+This library empowers you to programmatically perform various searches (text, images, videos, news, etc.) against your local or LAN-deployed SearXNG server, giving you full control over your search data without relying on external APIs.
 
 ---
 
@@ -69,147 +70,211 @@ pip install .
 
 ### Setting up SearXNG with Docker (Recommended)
 
-Before using `searxng_search`, you'll need a running SearXNG instance. This setup uses `searxng-docker`'s recommended `docker-compose.yaml` with Caddy as a reverse proxy, suitable for both local and external (LAN/public) access.
+Before using `searxng_search`, you need a running SearXNG instance. The recommended container setup now uses SearXNG's official Compose template directly from the main `searxng` repository.
 
-Clone the `searxng-docker` repository:
+> The old `searxng-docker` repository layout is no longer the preferred setup path. If you already have an older `searxng-docker` deployment, see the migration notes below.
+
+#### 1. Create the SearXNG deployment directory
 
 ```bash
-git clone https://github.com/searxng/searxng-docker.git
-cd searxng-docker
+mkdir -p ./searxng/core-config/
+cd ./searxng/
 ```
 
-Adjust `docker-compose.yaml` and `Caddyfile`:
+#### 2. Download the official Compose template and environment file
 
-The provided `docker-compose.yaml` is designed for use with Caddy and Redis. Here's the configuration for your `docker-compose.yaml`:
+```bash
+curl -fsSL \
+  -O https://raw.githubusercontent.com/searxng/searxng/master/container/docker-compose.yml \
+  -O https://raw.githubusercontent.com/searxng/searxng/master/container/.env.example
+
+cp -i .env.example .env
+```
+
+The official Compose template currently defines two services:
+
+* `core`: the SearXNG web application container.
+* `valkey`: the persistent Valkey cache backend used by SearXNG.
+
+A simplified view of the generated `docker-compose.yml` looks like this:
 
 ```yaml
-version: "3.7"
+name: searxng
 
 services:
-  caddy:
-    container_name: caddy
-    image: docker.io/library/caddy:2-alpine
-    network_mode: host # Binds to host network, allowing direct port access (e.g., 80/443)
-    restart: unless-stopped
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data:rw
-      - caddy-config:/config:rw
-    environment:
-      # Define your SearXNG hostname here.
-      # For local access, set to "localhost" or "127.0.0.1".
-      # For LAN/Internet access, set to your domain or public IP (e.g., "mysearxng.com").
-      - SEARXNG_HOSTNAME=${SEARXNG_HOSTNAME:-localhost} # Default to localhost
-      - SEARXNG_TLS=${LETSENCRYPT_EMAIL:-internal} # For internal HTTPS or Let's Encrypt email
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
-
-  redis:
-    container_name: redis
-    image: docker.io/valkey/valkey:8-alpine # Using Valkey as a Redis fork
-    command: valkey-server --save 30 1 --loglevel warning
-    restart: unless-stopped
-    networks:
-      - searxng
-    volumes:
-      - valkey-data2:/data
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
-
-  searxng:
-    container_name: searxng
-    image: docker.io/searxng/searxng:latest
-    restart: unless-stopped
-    networks:
-      - searxng
+  core:
+    container_name: searxng-core
+    image: docker.io/searxng/searxng:${SEARXNG_VERSION:-latest}
+    restart: always
     ports:
-      - "8080:8080"
-      # Here, we change "127.0.0.1:8080:8080" to "8080:8080" so that it can be accessed from any network to which the host is connected (including the LAN and even the Internet if port forwarding and firewall rules are configured).
+      - ${SEARXNG_HOST:+${SEARXNG_HOST}:}${SEARXNG_PORT:-8080}:${SEARXNG_PORT:-8080}
+    env_file: ./.env
     volumes:
-      - ./searxng:/etc/searxng:rw
-      - searxng-data:/var/cache/searxng:rw
-    environment:
-      - SEARXNG_BASE_URL=https://${SEARXNG_HOSTNAME:-localhost}/
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
+      - ./core-config/:/etc/searxng/:Z
+      - core-data:/var/cache/searxng/
 
-networks:
-  searxng:
+  valkey:
+    container_name: searxng-valkey
+    image: docker.io/valkey/valkey:9-alpine
+    command: valkey-server --save 30 1 --loglevel warning
+    restart: always
+    volumes:
+      - valkey-data:/data/
 
 volumes:
-  caddy-data:
-  caddy-config:
-  valkey-data2:
-  searxng-data:
+  core-data:
+  valkey-data:
 ```
 
-Edit the `.env` file to set the `hostname` and an `email`
-```.env
-# By default listen on https://localhost
-# To change this:
-# * uncomment SEARXNG_HOSTNAME, and replace <host> by the SearXNG hostname
-# * uncomment LETSENCRYPT_EMAIL, and replace <email> by your email (require to create a Let's Encrypt certificate)
+#### 3. Configure `.env`
 
-# SEARXNG_HOSTNAME=<host>
-# LETSENCRYPT_EMAIL=<email>
+Open `.env` and adjust the values for your environment:
+
+```bash
+nano .env
 ```
 
-Modify `settings.yml` under the `searxng-docker\searxng` path, add `search` block for more format support (such as `json`):
+Common examples:
 
-```yml
-# see https://docs.searxng.org/admin/settings/settings.html#settings-use-default-settings
+```env
+# Use a specific SearXNG image version instead of latest.
+# SEARXNG_VERSION=latest
+
+# Localhost-only access, useful for local development.
+SEARXNG_HOST=127.0.0.1
+SEARXNG_PORT=8080
+
+# LAN / public access: listen on all interfaces.
+# Make sure your firewall allows this port before exposing it.
+# SEARXNG_HOST=0.0.0.0
+# SEARXNG_PORT=8080
+```
+
+With the default port, SearXNG will be available at:
+
+```text
+http://localhost:8080
+```
+
+If you expose it on your LAN, replace `localhost` with the server IP address, for example:
+
+```text
+http://192.168.1.100:8080
+```
+
+#### 4. Enable JSON output in `core-config/settings.yml`
+
+`searxng_search` works best with SearXNG's JSON output. Add or update the following block in `core-config/settings.yml`:
+
+```yaml
 use_default_settings: true
-server:
-  # base_url is defined in the SEARXNG_BASE_URL environment variable, see .env and docker-compose.yml
-  secret_key: "ultrasecretkey"  # change this!
-  limiter: false  # enable this when running the instance for a public usage on the internet
-  image_proxy: true
+
 search:
+  safe_search: 0
+  autocomplete: ""
+  favicon_resolver: ""
+  default_lang: ""
   formats:
     - html
     - json
     - csv
     - rss
-redis:
-  url: redis://redis:6379/0
-
 ```
 
-**Important Configuration Notes for Local and LAN Access:**
+At minimum, make sure `json` is included under `search.formats`; otherwise requests with `format=json` may be rejected.
 
-  * **`SEARXNG_HOSTNAME`**: This environment variable in `docker-compose.yaml` and `Caddyfile` dictates how SearXNG is accessed.
-      * **For local access only**: Set `SEARXNG_HOSTNAME=localhost` in your `.env` file (or directly in `docker-compose.yaml`). You'll then access SearXNG via `http://localhost` or `https://localhost` (if Caddy's internal TLS is enabled).
-      * **For LAN/public access**: Set `SEARXNG_HOSTNAME=your.lan.ip.address` (e.g., `192.168.1.100`) or `SEARXNG_HOSTNAME=your.domain.com`. You **must** also ensure your host's firewall and/or router forwards ports 80 (HTTP) and 443 (HTTPS) to the machine running Docker. This allows other devices on your network to reach the SearXNG server.
-  * **`SEARXNG_TLS`**:
-      * For **external domains**, provide a valid email (e.g., `LETSENCRYPT_EMAIL=your@email.com`) to enable Let's Encrypt for automatic HTTPS.
-      * For **local/LAN IP access or testing**, `internal` will generate self-signed certificates, which your browser might warn about but allows for encrypted connections.
-  * **`ports` for `searxng` service**: `127.0.0.1:8080:8080` means SearXNG is only directly accessible from the Docker host itself on port 8080. Caddy acts as the front-end proxy, handling external access and routing. You don't need to change this mapping for LAN access, as Caddy (running in `network_mode: host`) handles the external ports.
+For a private/local instance, you may also want to set a stable secret key:
 
-Start the SearXNG containers:
+```yaml
+server:
+  secret_key: "change-me-to-a-long-random-string"
+```
 
-Navigate to the `searxng-docker` directory (where your `docker-compose.yaml` is) and run:
+#### 5. Start SearXNG
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-This will pull the necessary images and start the Caddy, Redis, and SearXNG containers.
+Check that the containers are running:
 
-Verify SearXNG is running:
+```bash
+docker compose ps
+```
 
-  * **Local Access:** Open your web browser and go to `http://localhost` or `https://localhost` (if `SEARXNG_TLS` is `internal`).
-  * **LAN Access:** From another device on your local network, open your web browser and go to `http://your.lan.ip.address` or `https://your.lan.ip.address` (if `SEARXNG_TLS` is `internal`). If you configured a domain, use `https://your.domain.com`.
+Expected service names:
 
-You should see the SearXNG search interface.
+```text
+searxng-core
+searxng-valkey
+```
+
+View logs if something goes wrong:
+
+```bash
+docker compose logs -f core
+```
+
+Open a troubleshooting shell inside the SearXNG container:
+
+```bash
+docker compose exec -it --user root core /bin/sh -l
+```
+
+Stop the services:
+
+```bash
+docker compose down
+```
+
+Update the running images:
+
+```bash
+docker compose down
+docker compose pull
+docker compose up -d
+```
+
+#### 6. Test the JSON API
+
+Open this URL in your browser or run it with `curl`:
+
+```bash
+curl "http://localhost:8080/search?q=python&format=json"
+```
+
+If the response is JSON, the instance is ready for `searxng_search`.
+
+#### Optional: Manual single-container setup
+
+For advanced users or quick testing, you can run SearXNG directly without Compose:
+
+```bash
+mkdir -p ./searxng/config/ ./searxng/data/
+cd ./searxng/
+
+docker run --name searxng -d \
+  -p 8888:8080 \
+  -v "./config/:/etc/searxng/" \
+  -v "./data/:/var/cache/searxng/" \
+  docker.io/searxng/searxng:latest
+```
+
+This starts SearXNG at:
+
+```text
+http://localhost:8888
+```
+
+#### Optional: Migrate from old `searxng-docker`
+
+If you previously used the old `searxng-docker` repository, create a fresh deployment using the steps above, stop the old services, then move your existing config files into the new `core-config` directory:
+
+```bash
+mv ./searxng-docker/searxng/* ./searxng/core-config/
+```
+
+If your old configuration references Redis or Valkey by hostname, update it to match the new Compose service name, usually `valkey` or `searxng-valkey`.
 
 -----
 
@@ -229,18 +294,16 @@ logger = logging.getLogger(__name__)
 
 # --- IMPORTANT ---
 # Replace this with the actual base URL of your running SearXNG instance.
-# If you set SEARXNG_HOSTNAME=localhost, use http://localhost or https://localhost (if internal TLS is enabled)
-# If you set SEARXNG_HOSTNAME=your.lan.ip.address, use [http://your.lan.ip.address](http://your.lan.ip.address) or [https://your.lan.ip.address](https://your.lan.ip.address)
-# If you set SEARXNG_HOSTNAME=your.domain.com, use [https://your.domain.com](https://your.domain.com)
-SEARXNG_BASE_URL = "http://localhost:8080" # <-- ADJUST THIS BASED ON YOUR CADDY/SEARXNG_HOSTNAME SETTING!
+# Default Compose setup: http://localhost:8080
+# LAN example: http://192.168.1.100:8080
+SEARXNG_BASE_URL = "http://localhost:8080"
 
 def perform_text_search(keywords: str, language: str = "en-US"):
     """Demonstrates performing a text search with error handling."""
     logger.info(f"Performing text search for: '{keywords}' on {SEARXNG_BASE_URL}")
 
-    # Use 'verify=False' if you're using Caddy's 'internal' TLS for localhost or LAN IP
-    # and Python can't verify the self-signed certificate. For production with valid certs, keep 'True'.
-    with SearXNGSearch(base_url=SEARXNG_BASE_URL, timeout=20, verify=False, retries=3, backoff_factor=0.1) as client:
+    # Set verify=False only if you put SearXNG behind HTTPS with a self-signed certificate.
+    with SearXNGSearch(base_url=SEARXNG_BASE_URL, timeout=20, verify=True, retries=3, backoff_factor=0.1) as client:
         try:
             # Perform a general text search, requesting JSON format, limit to 8 results
             results = client.text(keywords, category="general", language=language, format="json", max_results=8)
@@ -286,7 +349,7 @@ Initializes the client.
   * `base_url` (`str`): The full URL to your SearXNG instance (e.g., `"http://192.168.1.100:8080/"` or `"https://your.domain.com/"`).
   * `headers` (`dict`, optional): Custom HTTP headers for requests.
   * `timeout` (`int`, optional): Request timeout in seconds. Defaults to 30.
-  * `verify` (`bool`, optional): Whether to verify SSL certificates. Set to `False` for self-signed certificates (e.g., Caddy's internal TLS or custom certs) if you encounter SSL errors, but keep `True` for production with valid certificates. Defaults to `True`.
+  * `verify` (`bool`, optional): Whether to verify SSL certificates. Set to `False` only for self-signed or custom HTTPS certificates if you encounter SSL errors; keep `True` for production with valid certificates. Defaults to `True`.
   * `retries` (`int`, optional): Number of times to retry a failed HTTP request. Defaults to `3`.
   * `backoff_factor` (`float`, optional): A factor by which to multiply the retry delay. The delay will be `backoff_factor * (2 ** (retry_count - 1))`. Defaults to `0.5`.
 
@@ -324,7 +387,7 @@ Contributions are welcome\! If you find a bug, have a feature request, or want t
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](https://www.google.com/search?q=LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 -----
 
