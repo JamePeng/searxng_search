@@ -11,3 +11,8 @@ class RequestException(SearXNGSearchException):
 class ParsingException(SearXNGSearchException):
     """Raised when parsing SearXNG's response fails."""
     pass
+
+
+class ValidationException(SearXNGSearchException, ValueError):
+    """Raised when a search parameter is invalid."""
+    pass
