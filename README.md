@@ -338,22 +338,109 @@ if __name__ == "__main__":
 
 ```
 
+## MCP Server (AI Web Search Tool)
+
+The optional MCP server exposes the `web_search` tool to Claude, VS Code, and
+other MCP-compatible clients. It uses this library to query a SearXNG instance;
+the instance must be running and configured to allow JSON output. Docker is
+only needed if you want to run SearXNG locally.
+
+The MCP server requires Python 3.10 or later. From the repository root, install
+the project and its optional MCP dependencies:
+
+```bash
+python -m pip install -e ".[mcp]"
+```
+
+By default, the server connects to `http://127.0.0.1:8080`. Set
+`SEARXNG_BASE_URL` to use another instance. The server communicates with MCP
+clients over stdio, so it should be launched by the client rather than run in a
+terminal on its own.
+
+### Claude Code
+
+Register it for your user account (replace `python` with the full path to the
+Python executable where the package was installed, if needed):
+
+```bash
+claude mcp add --transport stdio --scope user \
+  --env SEARXNG_BASE_URL=http://127.0.0.1:8080 searxng-search \
+  -- python -m searxng_search.mcp_server
+```
+
+Change the `--env` value if your SearXNG instance uses a different URL.
+
+### Claude Desktop and other MCP clients
+
+Add a server entry to the client's MCP configuration, replacing
+`/absolute/path/to/python` with the Python executable where you installed the
+package:
+
+```json
+{
+  "mcpServers": {
+    "searxng-search": {
+      "command": "/absolute/path/to/python",
+      "args": ["-m", "searxng_search.mcp_server"],
+      "env": {
+        "SEARXNG_BASE_URL": "http://127.0.0.1:8080"
+      }
+    }
+  }
+}
+```
+
+### VS Code
+
+Add the following to `.vscode/mcp.json` in your workspace, replacing
+`python` with the Python executable where you installed the package if needed:
+
+```json
+{
+  "servers": {
+    "searxng-search": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "searxng_search.mcp_server"],
+      "env": {
+        "SEARXNG_BASE_URL": "http://127.0.0.1:8080"
+      }
+    }
+  }
+}
+```
+
+The `web_search` tool accepts `query`, `category`, `language`, `max_results`
+(1–20), `safesearch` (0–2), `page` (1–100), `engines`, and `time_range`
+(`day`, `month`, or `year`). It returns structured results containing
+`title`, `href`, `body`, `engine`, `published_date`, `thumbnail`, and `score`.
+Invalid queries, unsupported configuration, SearXNG network failures, and
+malformed SearXNG responses are reported as actionable MCP tool errors.
+Duplicate URLs are removed from each result page.
+
+The MCP server also accepts these optional environment settings:
+
+- `SEARXNG_TIMEOUT`: HTTP timeout in seconds (default: `30`)
+- `SEARXNG_RETRIES`: Retry count after the initial request (default: `3`)
+- `SEARXNG_BACKOFF_FACTOR`: Exponential retry backoff factor (default: `0.5`)
+- `SEARXNG_VERIFY`: TLS certificate verification, `true` or `false` (default: `true`)
+
 -----
 
-## API Reference (Planned)
+## API Reference
 
-### `SearXNGSearch(base_url: str, headers: dict | None = None, timeout: int | None = 30, verify: bool = True, retries: int = 3, backoff_factor: float = 0.5)`
+### `SearXNGSearch(base_url: str, headers: dict | None = None, timeout: int | float | None = 30, verify: bool = True, retries: int = 3, backoff_factor: float = 0.5)`
 
 Initializes the client.
 
   * `base_url` (`str`): The full URL to your SearXNG instance (e.g., `"http://192.168.1.100:8080/"` or `"https://your.domain.com/"`).
   * `headers` (`dict`, optional): Custom HTTP headers for requests.
-  * `timeout` (`int`, optional): Request timeout in seconds. Defaults to 30.
+  * `timeout` (`int | float | None`, optional): Positive request timeout in seconds, or `None` for no timeout. Defaults to 30.
   * `verify` (`bool`, optional): Whether to verify SSL certificates. Set to `False` only for self-signed or custom HTTPS certificates if you encounter SSL errors; keep `True` for production with valid certificates. Defaults to `True`.
-  * `retries` (`int`, optional): Number of times to retry a failed HTTP request. Defaults to `3`.
-  * `backoff_factor` (`float`, optional): A factor by which to multiply the retry delay. The delay will be `backoff_factor * (2 ** (retry_count - 1))`. Defaults to `0.5`.
+  * `retries` (`int`, optional): Number of retries for network errors and transient HTTP responses (408, 425, 429, and 5xx); between 0 and 10. Defaults to `3`.
+  * `backoff_factor` (`float`, optional): A non-negative factor for exponential retry delay, capped at 30 seconds. Defaults to `0.5`.
 
-### `SearXNGSearch.text(keywords: str, category: str = "general", language: str = "en-US", pageno: int = 1, format: Literal["json", "html"] = "json", max_results: int | None = None, safesearch: int = 0) -> list[dict[str, str]]`
+### `SearXNGSearch.text(keywords: str, category: str = "general", language: str = "en-US", pageno: int = 1, format: Literal["json", "html"] = "json", max_results: int | None = None, safesearch: int = 0, engines: list[str] | str | None = None, time_range: Literal["day", "month", "year"] | None = None) -> list[dict[str, Any]]`
 
 Performs a text search.
 
@@ -364,15 +451,18 @@ Performs a text search.
   * `format` (`Literal["json", "html"]`, optional): Desired output format from SearXNG. `"json"` is highly recommended for structured data. Defaults to `"json"`.
   * `max_results` (`int`, optional): Maximum number of results to return from the client side. If `None`, all results from the requested page are returned.
   * `safesearch` (`int`,optional): Filter search results based on safe search level. 0: Off, 1: Moderate, 2: Strict. Defaults to 0.
+  * `engines` (`list[str] | str`, optional): Restrict results to named engines. A comma-separated string or list may be supplied.
+  * `time_range` (`Literal["day", "month", "year"]`, optional): Restrict results to a supported recency range.
+  * Search terms and controls are sent in the POST form body, not the URL. The client accepts only absolute HTTP(S) result URLs and removes duplicates while preserving case-sensitive URL paths and queries.
 
 -----
 
 ## Exceptions
 
   * `SearXNGSearchException`: Base exception for all library errors.
-  * `RequestException`: Raised for HTTP communication issues (network errors, timeouts, 4xx/5xx status codes).
+  * `RequestException`: Raised for HTTP communication issues (network errors, timeouts, or non-retryable/exhausted HTTP errors).
   * `ParsingException`: Raised when SearXNG's response cannot be decoded or parsed as expected (e.g., invalid JSON, unexpected HTML structure).
-  * `ValueError`: Raised for invalid input parameters provided to library methods.
+  * `ValidationException`: Raised for invalid client configuration or search parameters.
 
 -----
 

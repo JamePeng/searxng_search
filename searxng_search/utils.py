@@ -1,36 +1,50 @@
 from __future__ import annotations
-from .exceptions import ParsingException
+
 import json
-import logging
+from urllib.parse import urlsplit
 
-logger = logging.getLogger("searxng_search.utils")
+from .exceptions import ParsingException
 
-def _normalize(text: str) -> str:
+def _normalize(text: object) -> str:
     """Normalize text by stripping whitespace and replacing multiple spaces."""
     if not isinstance(text, str): # Make sure the text is a string
         return ""
     return ' '.join(text.split()).strip()
 
-def _normalize_url(url: str) -> str:
-    """Normalize URL by stripping leading/trailing whitespace."""
+
+def _normalize_url(url: object) -> str:
+    """Return a safe absolute HTTP(S) URL, or an empty string."""
     if not isinstance(url, str): # Make sure the url is a string
         return ""
-    return url.strip()
+    normalized = url.strip()
+    if not normalized or any(
+        character.isspace() or ord(character) < 32 or ord(character) == 127 or character == "\\"
+        for character in normalized
+    ):
+        return ""
+    try:
+        parsed = urlsplit(normalized)
+        if (
+            parsed.scheme.lower() not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            return ""
+        parsed.port
+    except ValueError:
+        return ""
+    return normalized
 
-def json_loads(content: bytes) -> dict:
+
+def json_loads(content: bytes) -> object:
     """Safely loads JSON content from bytes."""
     try:
         decoded_content = content.decode('utf-8')
         return json.loads(decoded_content)
     except UnicodeDecodeError as e:
-        error_message = f"Failed to decode content to utf-8. Content preview: {content[:100]}... Error: {e}"
-        logger.error(error_message)
-        raise ParsingException(error_message) from e
+        raise ParsingException("SearXNG returned content that is not valid UTF-8.") from e
     except json.JSONDecodeError as e:
-        error_message = f"Failed to decode JSON. Error: {e}. Content preview: {decoded_content[:200]}..."
-        logger.error(error_message)
-        raise ParsingException(error_message) from e
-    except Exception as e:
-        error_message = f"An unexpected error occurred during JSON loading: {type(e).__name__}: {e}"
-        logger.critical(error_message, exc_info=True)
-        raise ParsingException(error_message) from e
+        raise ParsingException(
+            f"SearXNG returned invalid JSON at line {e.lineno}, column {e.colno}."
+        ) from e
